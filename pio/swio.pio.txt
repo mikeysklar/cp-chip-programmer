@@ -1,0 +1,45 @@
+; SPDX-FileCopyrightText: Copyright (c) 2026 Adafruit Industries
+; SPDX-License-Identifier: BSD-3-Clause AND MIT
+; WCH SWIO signal timing at 32 ns per step. Assemble with adafruit_pioasm.
+; A write is two words: a header, then the value exactly as it is in memory.
+; A read is one header word, and the answer comes back as one word.
+; Header, from the top bit: 8 bits count, 15 bits read length, 1, register, write.
+
+.program swio
+.wrap_target
+    out x, 8              ; bits to send, minus 1
+    out isr, 15           ; 0 for a write, 31 to read 32 bits
+    set pindirs, 1
+bitloop:
+    set pins, 0
+    out y, 1 [5]
+    jmp !y long           ; 1: low 8 cycles, 0: low 27 cycles
+high:
+    set pins, 1 [6]
+    jmp x-- bitloop
+    mov y, isr
+    mov isr, null
+    jmp !y gap
+readloop:
+    set pins, 0 [7]
+    set pindirs, 0
+    set pins, 1 [2]
+    set pindirs, 1        ; short weak pulse recharges the wire
+    set pindirs, 0 [3]
+    in pins, 1
+    set x, 31 [15]        ; let the target finish a 0
+    set pindirs, 1
+    set pindirs, 0
+waithigh:
+    jmp pin ishigh
+    jmp x-- waithigh
+ishigh:
+    set pindirs, 1 [5]
+    jmp y-- readloop
+gap:
+    set x, 15
+idle:
+    jmp x-- idle [15]
+.wrap
+long:
+    jmp high [18]
