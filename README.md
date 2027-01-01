@@ -9,7 +9,7 @@ Turn a QT Py RP2040 running CircuitPython into a programmer and debugger for oth
 | Protocol | File | Chips | What works |
 |---|---|---|---|
 | SWIO, WCH's one-wire debug | `swio_ch32.py` | CH32V407. CH32V467 should work but is untested | Read, write, halt, registers, program flash |
-| SWD, ARM's two-wire debug | `swd_arm.py` | ARM Cortex-M | New: signals checked, not tried on a chip yet. No flash programming |
+| SWD, ARM's two-wire debug | `swd_arm.py` | ARM Cortex-M | Read, write RAM, halt, registers, reset. Tested on a SAMD51. No flash programming yet |
 
 The RP2040's PIO makes the signals, so the timing stays exact while Python does the rest.
 
@@ -24,20 +24,37 @@ The RP2040's PIO makes the signals, so the timing stays exact while Python does 
 
 Power each board from its own USB cable and leave 3.3 V unconnected. Disconnect any other debugger first.
 
-## Program a CH32V407
+## Which example do I use?
 
-1. Install CircuitPython 11 on the QT Py RP2040.
-2. Copy `swio_ch32.py` to the `lib` folder on its `CIRCUITPY` drive.
-3. Copy your `.uf2` to the drive as `firmware.uf2`.
-4. Copy `examples/swio_program_uf2.py` to the drive as `code.py`.
+Install CircuitPython 11 on the QT Py RP2040, then pick the one for your chip:
 
-It starts right away and shows its progress on the serial console. It runs again each time the QT Py restarts.
+| Your chip | Copy to `lib` | Copy to the drive as `code.py` | What it does |
+|---|---|---|---|
+| WCH CH32V407 | `swio_ch32.py` | `examples/swio_program_uf2.py` | Programs a `.uf2` file |
+| WCH CH32V407 | `swio_ch32.py` | `examples/swio_halt_and_look.py` | Reads the chip, writes no flash |
+| ARM Cortex-M | `swd_arm.py` | `examples/swd_halt_and_look.py` | Reads the chip, writes no flash |
+
+The example starts right away and prints to the serial console. It runs again each time the QT Py restarts.
+
+### WCH chips (SWIO)
+
+1. Connect A3, A0 and GND.
+2. Run `swio_halt_and_look.py` to check your wiring. It prints the chip's name.
+3. To program the chip, copy your `.uf2` to the drive as `firmware.uf2` and switch to `swio_program_uf2.py`.
 
 Use a `.uf2` made for the bootloader already on your board. Only the addresses in the file are written.
 
+### ARM chips (SWD)
+
+1. Connect A3, A2, A0 and GND.
+2. Run `swd_halt_and_look.py`. It restarts the chip, then prints its core, program counter and first bytes of memory.
+
+- On an RP2040, add `targetsel=0x01002927` where the example creates `CortexM`. This is untested. The RP2350 is not supported.
+- Two resets close together can start the board's UF2 bootloader, like a double-tap of its button. Reset it once more to get back.
+
 ## Use it from your own code
 
-Each protocol has a "halt and look" example that doesn't write any flash. It's the best way to check your wiring.
+For a WCH chip:
 
 ```python
 import board
@@ -50,14 +67,31 @@ print(target.read_memory(0x08000000, 16))
 target.resume()                           # carry on
 ```
 
+For an ARM chip:
+
+```python
+import board
+import swd_arm
+
+target = swd_arm.CortexM(swdio=board.A3, swclk=board.A2, reset=board.A0)
+target.connect(reset=True)                # restart the chip and connect
+print(target.identify())                  # CPU ID and core name
+target.halt()
+print(target.read_memory(0x00000000, 16))
+target.resume()                           # carry on
+```
+
 | Method | What it does |
 |---|---|
 | `connect()`, `halt()`, `resume()` | Stop and start the chip |
-| `reset()`, `release()` | Reset it, or reset it and let its firmware start |
+| `reset()` | Reset it |
+| `release()` | SWIO only: reset it and let its firmware start |
+| `reset_and_halt()` | SWD only: reset it and stop at its first instruction |
 | `identify()` | Chip ID and name |
 | `read_memory()`, `read_word()`, `write_word()` | Memory and peripheral registers |
+| `write_memory()` | SWD only: write a block of RAM |
 | `read_core()`, `write_core()` | Core registers, including the program counter |
-| `flash()`, `flash_uf2()` | Erase, write and check flash |
+| `flash()`, `flash_uf2()` | SWIO only: erase, write and check flash |
 
 ## Tested
 
@@ -68,6 +102,16 @@ QT Py RP2040 with CircuitPython 11.0.1, connected to a Metro CH32V407:
 | Program CircuitPython (742 KB), check it, boot it | 7 of 7, 66 seconds each |
 | Read all 992 KB of flash twice | Both copies match, 31 seconds each |
 | Halt, read memory, resume | 20 of 20, CircuitPython on the Metro kept running |
+
+The same QT Py connected to a Metro M4 Express (SAMD51) over SWD:
+
+| Test | Result |
+|---|---|
+| Reset, connect, identify at 100 kHz, 500 kHz and 2 MHz | 20 of 20 at each speed |
+| Read 468 KB of flash | Matches the CircuitPython file on it, 18 seconds |
+| Write 1 KB of RAM and read it back | 50 of 50 |
+| Halt, then resume | 30 of 30 |
+| Reset and halt, then resume | 50 of 50 |
 
 ## Not supported
 

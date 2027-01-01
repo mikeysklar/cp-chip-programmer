@@ -20,6 +20,8 @@ _PROGRAM = array("H", (
     0x1100, 0x4101, 0x1155, 0x8020, 0x4101, 0x9120, 0xA142, 0xB142,
 ))
 
+_CLOCK_HIGH = array("H", (0xB042,))  # nop side 1
+
 # Registers of the debug port (DP) and the memory access port (AP). The low
 # bit marks an AP register.
 DPIDR = 0x0  # read
@@ -46,6 +48,7 @@ CORES = {0xC20: "Cortex-M0", 0xC60: "Cortex-M0+", 0xC23: "Cortex-M3", 0xC24: "Co
          0xC27: "Cortex-M7", 0xD20: "Cortex-M23", 0xD21: "Cortex-M33", 0xD22: "Cortex-M55"}
 
 _OK = 1
+_WAIT = 2
 # Sent before connecting: wake a sleeping debug port, then select SWD.
 _IDLE = 0x0000000F
 _LINE_RESET = (0xFFFF004F, 0xFFFFFFFF, 0xFFFFFFFF)
@@ -55,6 +58,10 @@ _WAKE = (0xFFFF00AF, 0x392FFFFF, 0xD956209F, 0xFE986852, 0xEA2E3DDA, 0x1A019BC0)
 
 class SWDError(Exception):
     """The target did not answer, or an answer failed a check."""
+
+
+class _Busy(SWDError):
+    """The target asked for more time."""
 
 
 def _parity(value):
@@ -113,23 +120,30 @@ class CortexM:
         """Run (register, value) writes and (register, None) reads in one go."""
         frames = []
         replies = 0
+        after_write = False
         for register, value in steps:
             if value is None:
+                if after_write:
+                    # The target needs some clocks to finish the write first.
+                    frames.append(_IDLE)
+                    after_write = False
                 frames.append(_READ[register])
                 replies += 3
             else:
                 frames.append(_WRITE[register] + 0x100 * (1 - _parity(value)))
                 frames.append(value)
                 replies += 1
+                after_write = True
         frames.append(_IDLE)
         result = array("I", bytes(4 * replies))
         self._sm.write_readinto(array("I", frames), result)
         values = []
         index = 0
         for register, value in steps:
-            if result[index] >> 29 != _OK:
-                raise SWDError("no OK from register 0x%x (ACK %d)"
-                               % (register, result[index] >> 29))
+            ack = result[index] >> 29
+            if ack != _OK:
+                error = _Busy if ack == _WAIT else SWDError
+                raise error("no OK from register 0x%x (ACK %d)" % (register, ack))
             if value is None:
                 if _parity(result[index + 1]) != result[index + 2] >> 31:
                     raise SWDError("parity error reading register 0x%x" % register)
@@ -144,7 +158,25 @@ class CortexM:
         status = self._transfer((CTRL_STAT, None))[0]
         if status & 0xB2:
             self._transfer((ABORT, 0x1E))
-            raise SWDError("memory access failed (status 0x%08x)" % status)
+            # Bit 5 is a real memory error. The others mean a missed transfer.
+            error = SWDError if status & 0x20 else _Busy
+            raise error("memory access failed (status 0x%08x)" % status)
+
+    def _access(self, *steps):
+        """Run one memory access, trying again while the target is busy.
+
+        A chip that has just started can be busy for a few milliseconds.
+        """
+        deadline = time.monotonic() + 0.5
+        while True:
+            try:
+                values = self._transfer(*steps)
+                self._check()
+                return values
+            except SWDError as error:
+                self._transfer((ABORT, 0x1E))
+                if not isinstance(error, _Busy) or time.monotonic() > deadline:
+                    raise
 
     def connect(self, reset=False):
         """Start SWD and power up the debug port. Returns the DP's ID."""
@@ -229,14 +261,11 @@ class CortexM:
 
     def read_word(self, address):
         """Read one aligned 32-bit word."""
-        value = self._transfer((TAR, address), (DRW, None), (RDBUFF, None))[1]
-        self._check()
-        return value
+        return self._access((TAR, address), (DRW, None), (RDBUFF, None))[1]
 
     def write_word(self, address, value):
         """Write one aligned 32-bit word."""
-        self._transfer((TAR, address), (DRW, value))
-        self._check()
+        self._access((TAR, address), (DRW, value))
 
     # Core control
 
@@ -250,10 +279,14 @@ class CortexM:
         """Pulse the target's reset pin."""
         if not self._reset:
             raise SWDError("no reset pin was given")
+        # Hold the clock high: a SAMD51 stays stopped if it is low here.
+        self._sm.stop()
+        self._sm.run(_CLOCK_HIGH)
         self._reset.switch_to_output(False, digitalio.DriveMode.OPEN_DRAIN)
         time.sleep(0.02)
         self._reset.switch_to_input()
         time.sleep(0.02)
+        self._sm.restart()
 
     def halt(self):
         """Stop the core where it is."""
