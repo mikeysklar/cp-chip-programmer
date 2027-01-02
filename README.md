@@ -1,6 +1,6 @@
 # CircuitPython chip programmer
 
-Turn a QT Py RP2040 running CircuitPython into a programmer and debugger for other boards. Drop one file on its `CIRCUITPY` drive and go: no PC tools, no compiling, no separate debugger.
+Turn a QT Py RP2040 running CircuitPython into a programmer and debugger for other boards. Drop a few files on its `CIRCUITPY` drive and go: no PC tools, no compiling, no separate debugger.
 
 ![Breakout board wired to a Metro CH32V407](images/breakout-with-metro.jpg)
 
@@ -25,18 +25,32 @@ The RP2040's PIO makes the signals, so the timing stays exact while Python does 
 
 Power each board from its own USB cable and leave 3.3 V unconnected. Disconnect any other debugger first.
 
-## Which example do I use?
+## Program a chip
 
-Install CircuitPython 11 on the QT Py RP2040, then pick the one for your chip:
+This is for a CH32V407 or a SAMD51. The sketch finds out which one is connected.
+
+So far this sketch has only been tested on a SAMD51. For a CH32V407, `examples/swio_program_uf2.py` is the tested one.
+
+1. Install CircuitPython 11 on the QT Py RP2040.
+2. Copy these four files to the `lib` folder on its `CIRCUITPY` drive: `chip_programmer.py`, `swio_ch32.py`, `swd_arm.py` and `swd_samd51.py`.
+3. Connect A3, A2, A0 and GND.
+4. Copy the `.uf2` for your target board to the drive as `firmware.uf2`.
+5. Copy `examples/program_uf2.py` to the drive as `code.py`.
+
+It starts right away and shows its progress on the serial console. It runs again each time the QT Py restarts.
+
+Use a `.uf2` made for your board and the bootloader already on it. A CH32V4 file won't be written to a SAMD51, or the other way around, but the sketch can't tell two boards with the same chip apart.
+
+## Use one protocol
+
+To save space, or to look at a chip without programming it, copy only what you need:
 
 | Your chip | Copy to `lib` | Copy to the drive as `code.py` | What it does |
 |---|---|---|---|
-| WCH CH32V407 | `swio_ch32.py` | `examples/swio_program_uf2.py` | Programs a `.uf2` file |
-| WCH CH32V407 | `swio_ch32.py` | `examples/swio_halt_and_look.py` | Reads the chip, writes no flash |
+| CH32V407 | `swio_ch32.py` | `examples/swio_program_uf2.py` | Programs a `.uf2` file |
+| CH32V407 | `swio_ch32.py` | `examples/swio_halt_and_look.py` | Reads the chip, writes no flash |
 | SAMD51 | `swd_arm.py` and `swd_samd51.py` | `examples/swd_program_uf2.py` | Programs a `.uf2` file |
 | ARM Cortex-M | `swd_arm.py` | `examples/swd_halt_and_look.py` | Reads the chip, writes no flash |
-
-The example starts right away and prints to the serial console. It runs again each time the QT Py restarts.
 
 ### WCH chips (SWIO)
 
@@ -88,7 +102,7 @@ target.resume()                           # carry on
 |---|---|
 | `connect()`, `halt()`, `resume()` | Stop and start the chip |
 | `reset()` | Reset it |
-| `release()` | SWIO only: reset it and let its firmware start |
+| `release()` | CH32 and SAMD51 only: reset it and let its firmware start |
 | `reset_and_halt()` | SWD only: reset it and stop at its first instruction |
 | `identify()` | Chip ID and name |
 | `read_memory()`, `read_word()`, `write_word()` | Memory and peripheral registers |

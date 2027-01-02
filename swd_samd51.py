@@ -61,6 +61,10 @@ class SAMD51(swd_arm.CortexM):
         self.write_word(swd_arm._DEMCR, demcr)
         return dpidr
 
+    def release(self):
+        """Reset the chip and let its firmware start."""
+        self.reset()
+
     def identify(self):
         """Return the chip ID and name. The name is None if it is unknown."""
         chip_id = self.read_word(_DSU_DID)
@@ -112,7 +116,7 @@ class SAMD51(swd_arm.CortexM):
     def flash(self, stream, size, address=0, progress=None):
         """Erase, write and check ``size`` bytes from a binary stream.
 
-        Anything after the image in its last 8 KB block is kept. Call `reset`
+        Anything after the image in its last 8 KB block is kept. Call `release`
         afterwards to start the new firmware.
         """
         if self.identify()[1] is None:

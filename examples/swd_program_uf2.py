@@ -14,5 +14,5 @@ try:
                      lambda done, total: print("%d%%" % (100 * done // total), end="\r"))
     print("Written and checked")
 finally:
-    target.reset()  # starts the target's firmware
+    target.release()  # resets the target, which starts its firmware
     target.deinit()
