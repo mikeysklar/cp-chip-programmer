@@ -9,7 +9,8 @@ Turn a QT Py RP2040 running CircuitPython into a programmer and debugger for oth
 | Protocol | File | Chips | What works |
 |---|---|---|---|
 | SWIO, WCH's one-wire debug | `swio_ch32.py` | CH32V407. CH32V467 should work but is untested | Read, write, halt, registers, program flash |
-| SWD, ARM's two-wire debug | `swd_arm.py` | ARM Cortex-M | Read, write RAM, halt, registers, reset. Tested on a SAMD51. No flash programming yet |
+| SWD, ARM's two-wire debug | `swd_arm.py` | ARM Cortex-M | Read, write RAM, halt, registers, reset. Tested on a SAMD51 |
+| SWD | `swd_samd51.py` and `swd_arm.py` | SAMD51. SAME51, SAME53 and SAME54 should work but are untested | Program flash, plus everything above |
 
 The RP2040's PIO makes the signals, so the timing stays exact while Python does the rest.
 
@@ -32,6 +33,7 @@ Install CircuitPython 11 on the QT Py RP2040, then pick the one for your chip:
 |---|---|---|---|
 | WCH CH32V407 | `swio_ch32.py` | `examples/swio_program_uf2.py` | Programs a `.uf2` file |
 | WCH CH32V407 | `swio_ch32.py` | `examples/swio_halt_and_look.py` | Reads the chip, writes no flash |
+| SAMD51 | `swd_arm.py` and `swd_samd51.py` | `examples/swd_program_uf2.py` | Programs a `.uf2` file |
 | ARM Cortex-M | `swd_arm.py` | `examples/swd_halt_and_look.py` | Reads the chip, writes no flash |
 
 The example starts right away and prints to the serial console. It runs again each time the QT Py restarts.
@@ -48,6 +50,7 @@ Use a `.uf2` made for the bootloader already on your board. Only the addresses i
 
 1. Connect A3, A2, A0 and GND.
 2. Run `swd_halt_and_look.py`. It restarts the chip, then prints its core, program counter and first bytes of memory.
+3. To program a SAMD51, copy its `.uf2` to the drive as `firmware.uf2` and switch to `swd_program_uf2.py`.
 
 - On an RP2040, add `targetsel=0x01002927` where the example creates `CortexM`. This is untested. The RP2350 is not supported.
 - Two resets close together can start the board's UF2 bootloader, like a double-tap of its button. Reset it once more to get back.
@@ -91,7 +94,7 @@ target.resume()                           # carry on
 | `read_memory()`, `read_word()`, `write_word()` | Memory and peripheral registers |
 | `write_memory()` | SWD only: write a block of RAM |
 | `read_core()`, `write_core()` | Core registers, including the program counter |
-| `flash()`, `flash_uf2()` | SWIO only: erase, write and check flash |
+| `flash()`, `flash_uf2()` | CH32 and SAMD51 only: erase, write and check flash |
 
 ## Tested
 
@@ -112,11 +115,12 @@ The same QT Py connected to a Metro M4 Express (SAMD51) over SWD:
 | Write 1 KB of RAM and read it back | 50 of 50 |
 | Halt, then resume | 30 of 30 |
 | Reset and halt, then resume | 50 of 50 |
+| Program CircuitPython (472 KB), check it, boot it | 6 of 6, 15 seconds each |
 
 ## Not supported
 
 - Other CH32 chips. Some use a different two-wire debug connection
-- Programming flash over SWD, which needs code for each chip family
+- Programming flash over SWD on chips other than the SAMD51 family. Each family needs its own code
 - JTAG
 - Clearing read protection or changing option bytes
 - OpenOCD, GDB or other PC debugging tools
